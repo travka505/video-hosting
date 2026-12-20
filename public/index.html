@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ВидеоХост</title>
+<style>
+  :root { --bg:#f5f6fa; --card:#fff; --ink:#1c2238; --muted:#6b7390; --accent:#3b5bdb; --danger:#c92a2a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-family:system-ui,Arial,sans-serif; }
+  header { background:var(--card); display:flex; justify-content:space-between; align-items:center; padding:12px 20px; border-bottom:1px solid #dde1ee; flex-wrap:wrap; gap:8px; }
+  header a#logo { font-weight:700; font-size:20px; color:var(--accent); text-decoration:none; }
+  nav { display:flex; gap:14px; align-items:center; }
+  a { color:var(--accent); }
+  main { max-width:960px; margin:0 auto; padding:20px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:16px; }
+  .card { background:var(--card); border-radius:10px; overflow:hidden; text-decoration:none; color:inherit; display:flex; flex-direction:column; gap:6px; padding-bottom:10px; }
+  .card video { width:100%; aspect-ratio:16/9; background:#000; pointer-events:none; object-fit:cover; }
+  .card b, .card small { padding:0 10px; }
+  small { color:var(--muted); }
+  video[controls] { width:100%; max-height:70vh; background:#000; border-radius:10px; }
+  form { display:flex; flex-direction:column; gap:10px; max-width:460px; }
+  input, textarea { font:inherit; padding:9px; border:1px solid #c5cbe0; border-radius:8px; }
+  textarea { min-height:80px; }
+  button { font:inherit; padding:8px 14px; border:0; border-radius:8px; background:var(--accent); color:#fff; cursor:pointer; }
+  button.on { background:#1c2238; }
+  button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible { outline:3px solid #ffa94d; outline-offset:2px; }
+  .err { color:var(--danger); }
+  .com { background:var(--card); border-radius:8px; padding:8px 12px; margin:8px 0; }
+  .com p { margin:4px 0 0; white-space:pre-wrap; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; background:var(--card); }
+  th, td { text-align:left; padding:8px 10px; border-bottom:1px solid #e3e6f1; }
+</style>
+</head>
+<body>
+<header><a id="logo" href="#">ВидеоХост</a><nav id="nav"></nav></header>
+<main id="app"></main>
+<script>
+const $ = s => document.querySelector(s);
+let me = null;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+async function api(url, o = {}) {
+  const opt = { method: o.method || 'GET', headers: {}, body: o.body };
+  if (o.json) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(o.json); }
+  const r = await fetch(url, opt);
+  const d = await r.json().catch(() => null);
+  if (!r.ok) throw new Error((d && d.error) || 'Ошибка ' + r.status);
+  return d;
+}
+
+function nav() {
+  $('#nav').innerHTML = me
+    ? `${me.role === 'admin' ? '<a href="#admin">Админка</a>' : ''}<a href="#upload">Загрузить</a><span>${esc(me.name)}</span><button id="out">Выйти</button>`
+    : '<a href="#login">Войти</a><a href="#register">Регистрация</a>';
+  if ($('#out')) $('#out').onclick = async () => { await api('/api/logout', { method: 'POST' }); location.hash = ''; render(); };
+}
+
+async function list() {
+  const v = await api('/api/videos');
+  $('#app').innerHTML = '<h1>Видео</h1>' + (v.length
+    ? '<div class="grid">' + v.map(x => `<a class="card" href="#watch/${x.id}"><video muted preload="metadata" src="/media/${x.id}#t=0.5"></video><b>${esc(x.title)}</b><small>${esc(x.author)}: 👍 ${x.likes}, 👎 ${x.dislikes}, 💬 ${x.comments}</small></a>`).join('') + '</div>'
+    : '<p>Видео пока нет. Загрузите первое.</p>');
+}
+
+async function watch(id) {
+  const v = await api('/api/videos/' + id);
+  $('#app').innerHTML = `<h1>${esc(v.title)}</h1>
+    ${v.restricted ? `<p class="err">Видео ограничено: ${esc(v.restriction_reason || 'нарушение правил')}</p>` : ''}
+    <video controls src="/media/${v.id}"></video>
+    <p><small>Автор: ${esc(v.author)}, ${esc(v.created_at)}</small></p><p>${esc(v.description)}</p>
+    <p><button id="up" class="${v.my === 1 ? 'on' : ''}">👍 ${v.likes}</button> <button id="down" class="${v.my === -1 ? 'on' : ''}">👎 ${v.dislikes}</button></p>
+    <h2>Комментарии (${v.commentList.length})</h2>
+    ${me ? '<form id="cf"><textarea name="text" maxlength="500" required placeholder="Ваш комментарий"></textarea><button>Отправить</button></form>'
+         : '<p><a href="#login">Войдите</a>, чтобы комментировать и ставить оценки.</p>'}
+    ${v.commentList.map(c => `<div class="com"><b>${esc(c.author)}</b> <small>${esc(c.created_at)}</small><p>${esc(c.text)}</p></div>`).join('')}`;
+  const react = async val => {
+    if (!me) { location.hash = '#login'; return; }
+    try { await api(`/api/videos/${id}/react`, { method: 'POST', json: { value: val } }); watch(id); } catch (e) { alert(e.message); }
+  };
+  $('#up').onclick = () => react(v.my === 1 ? 0 : 1);
+  $('#down').onclick = () => react(v.my === -1 ? 0 : -1);
+  if ($('#cf')) $('#cf').onsubmit = async e => {
+    e.preventDefault();
+    try { await api(`/api/videos/${id}/comments`, { method: 'POST', json: { text: e.target.text.value } }); watch(id); } catch (x) { alert(x.message); }
+  };
+}
+
+function authView(mode) {
+  const reg = mode === 'register';
+  $('#app').innerHTML = `<h1>${reg ? 'Регистрация' : 'Вход'}</h1><form id="af">
+    ${reg ? '<input name="name" placeholder="Имя" required>' : ''}
+    <input name="email" type="email" placeholder="Email" required>
+    <input name="password" type="password" placeholder="Пароль (от 6 символов)" required minlength="6">
+    <button>${reg ? 'Создать аккаунт' : 'Войти'}</button><p class="err" id="msg"></p></form>`;
+  $('#af').onsubmit = async e => {
+    e.preventDefault();
+    try { await api('/api/' + mode, { method: 'POST', json: Object.fromEntries(new FormData(e.target)) }); location.hash = ''; render(); }
+    catch (x) { $('#msg').textContent = x.message; }
+  };
+}
+
+function uploadView() {
+  if (!me) { location.hash = '#login'; return; }
+  $('#app').innerHTML = `<h1>Загрузка видео</h1><form id="uf">
+    <input name="title" placeholder="Название" required><textarea name="description" placeholder="Описание"></textarea>
+    <input name="video" type="file" accept="video/*" required><button>Загрузить</button><p id="msg" class="err"></p></form>`;
+  $('#uf').onsubmit = async e => {
+    e.preventDefault(); $('#msg').textContent = 'Загружаем…';
+    try { const r = await api('/api/videos', { method: 'POST', body: new FormData(e.target) }); location.hash = '#watch/' + r.id; }
+    catch (x) { $('#msg').textContent = x.message; }
+  };
+}
+
+async function adminView() {
+  if (!me || me.role !== 'admin') { $('#app').innerHTML = '<p class="err">Доступно только администратору.</p>'; return; }
+  const v = await api('/api/admin/videos');
+  $('#app').innerHTML = `<h1>Все видео</h1><div class="scroll"><table><tr><th>ID</th><th>Название</th><th>Автор</th><th>Статус</th><th></th></tr>
+    ${v.map(x => `<tr><td>${x.id}</td><td><a href="#watch/${x.id}">${esc(x.title)}</a></td><td>${esc(x.author)}</td>
+    <td>${x.restricted ? 'Ограничено: ' + esc(x.restriction_reason) : 'Доступно'}</td>
+    <td><button data-id="${x.id}" data-r="${x.restricted ? 0 : 1}">${x.restricted ? 'Снять ограничение' : 'Ограничить'}</button></td></tr>`).join('')}</table></div>`;
+  document.querySelectorAll('[data-id]').forEach(b => b.onclick = async () => {
+    const r = +b.dataset.r;
+    const reason = r ? prompt('Причина ограничения:', 'Нарушение правил') : '';
+    if (r && reason === null) return;
+    try { await api(`/api/admin/videos/${b.dataset.id}/restrict`, { method: 'PUT', json: { restricted: !!r, reason } }); adminView(); } catch (e) { alert(e.message); }
+  });
+}
+
+async function render() {
+  const h = location.hash.slice(1).split('/');
+  try { me = await api('/api/me'); } catch (e) { me = null; }
+  nav();
+  const views = { '': list, watch, upload: uploadView, login: () => authView('login'), register: () => authView('register'), admin: adminView };
+  try { await (views[h[0]] || list)(h[1]); }
+  catch (e) { $('#app').innerHTML = `<p class="err">${esc(e.message)}</p>`; }
+}
+window.addEventListener('hashchange', render);
+render();
+</script>
+</body>
+</html>

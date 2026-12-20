@@ -1,0 +1,13 @@
+{
+  "name": "video-hosting",
+  "version": "1.0.0",
+  "description": "Небольшой сервис видеохостинга",
+  "main": "server.js",
+  "engines": { "node": ">=22.5.0" },
+  "scripts": { "start": "node server.js" },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "express": "^4.21.0",
+    "multer": "^2.0.0"
+  }
+}
